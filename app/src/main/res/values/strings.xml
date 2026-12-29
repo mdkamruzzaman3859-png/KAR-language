@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aether Assistant</string>
+    <string name="accessibility_label">Aether screen reader (optional)</string>
+    <string name="accessibility_description">Reads visible text only when you ask Aether to summarize the screen and you approve it. That text is sent to the Gemini API to make the summary.</string>
+</resources>

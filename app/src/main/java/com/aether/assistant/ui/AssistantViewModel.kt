@@ -31,6 +31,7 @@ data class AssistantState(
     val transcript: List<String> = emptyList(),
     val toolLog: List<String> = emptyList(),
     val confirmation: String? = null,
+    val drafts: List<String> = emptyList(),
     val shouldClose: Boolean = false
 )
 
@@ -40,10 +41,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val stt: SpeechToTextEngine = AndroidSpeechToTextEngine(application)
     private val tts = TextToSpeechEngine(application)
     private val client = GeminiClient({ preferences.apiKey }, { preferences.modelId })
-    private val executor = ActionExecutor(application, { preferences.confirmSensitive }, ::askConfirmation)
-
     private val _state = MutableStateFlow(AssistantState())
     val state = _state.asStateFlow()
+
+    private val executor = ActionExecutor(
+        application,
+        { preferences.confirmSensitive },
+        ::askConfirmation,
+        { draft -> _state.update { it.copy(drafts = it.drafts + draft) } }
+    )
 
     private var turn: Job? = null
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
@@ -101,7 +107,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         turn = viewModelScope.launch {
             executor.openedScreen = false
             _state.update {
-                it.copy(thinking = true, reply = "", transcript = it.transcript + "You: $text", shouldClose = false)
+                it.copy(thinking = true, reply = "", drafts = emptyList(), transcript = it.transcript + "You: $text", shouldClose = false)
             }
             val answer = try {
                 client.send(text, executor) { line -> _state.update { it.copy(toolLog = it.toolLog + line) } }

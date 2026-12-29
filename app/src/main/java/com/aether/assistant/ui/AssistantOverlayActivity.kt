@@ -109,6 +109,11 @@ class AssistantOverlayActivity : ComponentActivity() {
                     if (state.reply.isNotEmpty()) {
                         Text(state.reply, Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()))
                     }
+                    state.drafts.lastOrNull()?.let { draft ->
+                        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                            DraftCard(draft)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = {
                             if (state.listening) viewModel.stopListening() else viewModel.startListening()

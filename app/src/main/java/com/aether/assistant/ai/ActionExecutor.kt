@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.provider.AlarmClock
 import com.aether.assistant.accessibility.AetherAccessibilityService
+import com.aether.assistant.data.TaskStore
 import com.google.gson.JsonObject
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -16,8 +17,11 @@ import java.time.format.DateTimeFormatter
 class ActionExecutor(
     private val context: Context,
     private val confirmSensitive: () -> Boolean,
-    private val confirm: suspend (String) -> Boolean
+    private val confirm: suspend (String) -> Boolean,
+    private val onDraft: (String) -> Unit
 ) {
+    private val tasks = TaskStore.get(context)
+
     /** True once an action has opened another screen. */
     var openedScreen = false
 
@@ -32,6 +36,29 @@ class ActionExecutor(
                 "time" to ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm z"))
             )
             ToolCall.ReadScreen -> readScreen()
+            is ToolCall.OpenLink -> openLink(call.type, call.query.trim())
+            is ToolCall.AddItem -> {
+                if (call.text.isBlank()) error("There is nothing to save.")
+                else {
+                    tasks.add(call.text.trim(), call.isNote, call.due.trim())
+                    ok("saved" to call.text)
+                }
+            }
+            ToolCall.ListItems -> ok("items" to tasks.asJson())
+            is ToolCall.SetDone ->
+                if (tasks.setDone(call.id, call.done)) ok("updated" to call.id.toString())
+                else error("That item was not found.")
+            is ToolCall.DeleteItem -> deleteItem(call.id)
+            is ToolCall.ShowDraft -> {
+                onDraft(call.text)
+                ok("shown" to "Draft with a Copy button")
+            }
+            is ToolCall.ShareText -> {
+                onDraft(call.text)
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, call.text)
+                start(Intent.createChooser(send, "Send with"))
+                ok("share_screen" to "Opened. The user chooses the app and sends.")
+            }
         }
     } catch (e: ActivityNotFoundException) {
         error("No app on this phone can do that.")
@@ -126,6 +153,31 @@ class ActionExecutor(
             start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
         }
         return ok("searched" to query)
+    }
+
+    private suspend fun deleteItem(id: Long): String {
+        val item = tasks.items.value.firstOrNull { it.id == id } ?: return error("That item was not found.")
+        if (confirmSensitive() && !confirm("Delete \"${item.text}\"?")) return error("The user cancelled.")
+        tasks.delete(id)
+        return ok("deleted" to item.text)
+    }
+
+    private fun openLink(type: String, query: String): String {
+        val q = Uri.encode(query)
+        val url = when (type.lowercase()) {
+            "youtube" -> if (query.isEmpty()) "https://www.youtube.com/" else "https://www.youtube.com/results?search_query=$q"
+            "tiktok" -> if (query.isEmpty()) "https://www.tiktok.com/" else "https://www.tiktok.com/search?q=$q"
+            "maps" -> if (query.isEmpty()) "https://www.google.com/maps" else "https://www.google.com/maps/search/?api=1&query=$q"
+            "gmail" -> return openApp("Gmail")
+            "playstore" -> if (query.isEmpty()) "https://play.google.com/store" else "https://play.google.com/store/search?c=apps&q=$q"
+            "facebook" -> "https://www.facebook.com/"
+            "website" -> if (query.startsWith("https://")) query else "https://" + query.removePrefix("http://")
+            else -> return error("I don't know that site.")
+        }
+        val uri = Uri.parse(url)
+        if (uri.host.orEmpty().contains('.').not()) return error("That is not a valid web address.")
+        start(Intent(Intent.ACTION_VIEW, uri))
+        return ok("opened" to url)
     }
 
     /** Always asks first, because the screen text leaves the phone. */
